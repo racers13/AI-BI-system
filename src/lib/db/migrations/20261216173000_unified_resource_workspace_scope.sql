@@ -9,7 +9,7 @@ ALTER TABLE batches ADD COLUMN workspace_id TEXT REFERENCES unified_workspaces(i
 CREATE INDEX IF NOT EXISTS idx_agentic_conversations_workspace_last_seen
   ON agentic_conversations(workspace_id, last_seen_at DESC);
 CREATE INDEX IF NOT EXISTS idx_conversation_turn_nodes_workspace_conversation
-  ON conversation_turn_nodes(workspace_id, conversation_id, seq);
+  ON conversation_turn_nodes(workspace_id, conversation_id, first_seen_at);
 CREATE INDEX IF NOT EXISTS idx_files_workspace_created
   ON files(workspace_id, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_batches_workspace_created

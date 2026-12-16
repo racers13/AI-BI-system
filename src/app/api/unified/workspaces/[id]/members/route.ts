@@ -1,7 +1,8 @@
+import { createHash, randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createErrorResponse } from "@/lib/api/errorResponse";
 import {
-  addUnifiedWorkspaceMember,
+  createUnifiedWorkspaceInvitation,
   isUnifiedWorkspaceRole,
   listUnifiedWorkspaceMembers,
 } from "@/lib/db/unifiedWorkspaces";
@@ -23,33 +24,43 @@ export async function GET(request: Request, { params }: RouteParams): Promise<Re
   }
 }
 
+/** Creates an email-bound, single-use invitation. The token is returned once so
+ * the caller can deliver it through their chosen email provider. */
 export async function POST(request: Request, { params }: RouteParams): Promise<Response> {
   const { id } = await params;
   const auth = await requireWorkspacePermission(request, id, "members:invite");
   if (!auth.ok) return auth.response;
   const body = await request.json().catch(() => null) as
-    | { userId?: unknown; role?: unknown }
+    | { email?: unknown; role?: unknown }
     | null;
-  if (!body || typeof body.userId !== "string" || !body.userId.trim() || !isUnifiedWorkspaceRole(body.role)) {
-    return createErrorResponse({ status: 400, message: "A valid userId and role are required" });
+  if (!body || typeof body.email !== "string" || !isUnifiedWorkspaceRole(body.role)) {
+    return createErrorResponse({ status: 400, message: "A valid email and role are required" });
   }
   if (body.role === "owner") {
-    return createErrorResponse({ status: 400, message: "Use ownership transfer to assign the owner role" });
+    return createErrorResponse({ status: 400, message: "Owner cannot be granted by invitation" });
   }
   if (!canManageMember(auth.context.role, "viewer", body.role)) {
-    return createErrorResponse({ status: 403, message: "You cannot grant this workspace role" });
+    return createErrorResponse({ status: 403, message: "You cannot invite a user with this role" });
   }
+  const token = randomBytes(32).toString("hex");
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
   try {
-    const membership = addUnifiedWorkspaceMember({
+    const invitation = createUnifiedWorkspaceInvitation({
       workspaceId: id,
-      userId: body.userId,
+      email: body.email,
       role: body.role,
+      tokenHash,
       invitedBy: auth.context.identity.id,
+      expiresAt,
     });
-    return NextResponse.json({ membership }, { status: 201, headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json(
+      { invitation, acceptanceToken: token },
+      { status: 201, headers: { "Cache-Control": "no-store" } }
+    );
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to add workspace member";
-    const status = /unique|constraint/i.test(message) ? 409 : /not found/i.test(message) ? 404 : 400;
+    const message = error instanceof Error ? error.message : "Failed to create workspace invitation";
+    const status = /not found/i.test(message) ? 404 : /unique|constraint/i.test(message) ? 409 : 400;
     return createErrorResponse({ status, message });
   }
 }

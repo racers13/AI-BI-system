@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireManagementAuth } from "@/lib/api/requireManagementAuth";
+import { resolveOptionalWorkspaceResourceContext } from "@/server/authz/workspaceResourceContext";
 import { getMultiTurnConversationById } from "@/lib/db/agenticConversations";
 import { annotateConversationRow, buildActiveCallLogIdByConversation } from "../route";
 
@@ -15,14 +16,21 @@ export const dynamic = "force-dynamic";
  * read off the row.
  */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const authError = await requireManagementAuth(req);
-  if (authError) return authError;
+  const workspaceResult = await resolveOptionalWorkspaceResourceContext(req, "resources:read");
+  if (!workspaceResult.ok) return workspaceResult.response;
+  if (workspaceResult.scope.mode === "legacy") {
+    const authError = await requireManagementAuth(req);
+    if (authError) return authError;
+  }
 
   try {
     const { id } = await params;
     if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
 
-    const row = getMultiTurnConversationById(id);
+    const row = getMultiTurnConversationById(
+      id,
+      workspaceResult.scope.mode === "workspace" ? workspaceResult.scope.context.workspaceId : undefined
+    );
     if (!row) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
     const activeCallLogIdByConversation = buildActiveCallLogIdByConversation();

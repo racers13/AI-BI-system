@@ -24,10 +24,16 @@ Existing rows remain NULL by design. This migration does not itself complete iso
 - `resolveOptionalWorkspaceResourceContext`: preserves existing single-user OmniRoute requests when the workspace header is absent; when present, verifies Supabase identity, workspace membership, and requested permission.
 - `requireWorkspaceResourceContext`: strict helper for Unified-only endpoints; missing active workspace is rejected.
 
+## Integration progress
+
+- **Conversations — read path partially scoped:** list, single-record lookup, and turn-page queries accept a verified workspace context and filter by `workspace_id`. Cross-workspace and legacy rows are excluded from workspace-scoped reads. The conversation tracker still needs workspace propagation for creation, continuation, and turn writes.
+- **Files — read path partially scoped:** workspace-aware metadata/content getters and list queries are implemented; `GET /api/files` and `GET /api/files/:id/content` resolve membership and use the workspace filter. Upload, delete, batch operations, and background file references still need integration.
+- **Shared workspace resolver and nullable schema columns — implemented as foundation:** see above. This is not a release gate pass.
+
 ## Required integration sequence
 
-1. **Conversations and chat history:** scope conversation roots and turn nodes in list/get/tree queries; pass the authenticated workspace through the conversation tracker when creating or updating roots and turns; reject cross-workspace IDs on every mutation and transcript lookup.
-2. **Files and batches:** scope metadata, content, upload, delete, batch creation, batch polling, and all input/output/error file references. Never infer workspace from a client-supplied file ID.
+1. **Conversations and chat history:** pass the authenticated workspace through the conversation tracker when creating or updating roots and turns; reject cross-workspace IDs on every mutation and transcript lookup; scope related call-log artifacts and exports.
+2. **Files and batches:** scope upload, delete, batch creation, batch polling, and all input/output/error file references. Never infer workspace from a client-supplied file ID.
 3. **Agents and runs:** scope agent definitions, versions, runs, run events, artifacts, and tool execution. Re-check workspace permission when a run starts and when a background worker resumes it.
 4. **RAG and memory:** scope collections, chunks, embeddings, retrieval, citations, reindexing, deletion, and caches. Cache keys must include workspace ID.
 5. **Python / SQL:** scope job records, uploaded inputs, outputs, database connections, and execution logs; enforce workspace permission before dispatch and before returning artifacts.

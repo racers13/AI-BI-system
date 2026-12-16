@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireManagementAuth } from "@/lib/api/requireManagementAuth";
+import { resolveOptionalWorkspaceResourceContext } from "@/server/authz/workspaceResourceContext";
 import type { MultiTurnConversationRow } from "@/lib/db/agenticConversations";
 import { listMultiTurnConversations } from "@/lib/db/agenticConversations";
 import { getPendingById } from "@/lib/usage/usageHistory";
@@ -63,8 +64,12 @@ export function buildActiveCallLogIdByConversation(): Map<string, string> {
 }
 
 export async function GET(req: Request) {
-  const authError = await requireManagementAuth(req);
-  if (authError) return authError;
+  const workspaceResult = await resolveOptionalWorkspaceResourceContext(req, "resources:read");
+  if (!workspaceResult.ok) return workspaceResult.response;
+  if (workspaceResult.scope.mode === "legacy") {
+    const authError = await requireManagementAuth(req);
+    if (authError) return authError;
+  }
 
   try {
     const { searchParams } = new URL(req.url);
@@ -74,6 +79,7 @@ export async function GET(req: Request) {
     const { rows, total } = listMultiTurnConversations({
       limit: Number.isFinite(limit) ? limit : undefined,
       offset: Number.isFinite(offset) ? offset : undefined,
+      workspaceId: workspaceResult.scope.mode === "workspace" ? workspaceResult.scope.context.workspaceId : undefined,
     });
 
     const activeCallLogIdByConversation = buildActiveCallLogIdByConversation();

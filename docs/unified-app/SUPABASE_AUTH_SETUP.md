@@ -9,11 +9,11 @@ SUPABASE_URL=https://<project-ref>.supabase.co
 SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 ```
 
-The same values may be supplied as `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` for a future browser client. Never put a Supabase secret/service-role key in a `NEXT_PUBLIC_*` variable or in browser code.
+The browser page at `/unified` uses `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` for Supabase Auth sign-in/sign-up and stores the short-lived access/refresh session in `sessionStorage`. Keep only the publishable key in browser configuration; never put a Supabase secret/service-role key in a `NEXT_PUBLIC_*` variable or in browser code. Never put a Supabase secret/service-role key in a `NEXT_PUBLIC_*` variable or in browser code.
 
 The current server integration deliberately avoids adding a new SDK dependency: it verifies every supplied access token by calling the Supabase Auth `GET /auth/v1/user` endpoint with the publishable key and the user's bearer token. A user ID supplied in the request body is never used as the caller identity. Auth metadata is not used for role decisions.
 
-## Request authentication
+## Unified App UI\n\nOpen `/unified` to sign in or register with Supabase Auth, create/select a workspace, list members, issue invitations, accept invitations, and transfer ownership. The page uses the existing `/api/unified/*` server endpoints; role checks remain server-side. The current invite flow does not send email automatically: the one-time token is shown to the inviter and must be delivered through a trusted channel.\n\n## Request authentication
 
 Every request to `/api/unified/*` must include:
 

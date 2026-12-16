@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request): Promise<Response> {
   const auth = await resolveSupabaseIdentity(request);
   if (!auth.ok) return auth.response;
-  if (!auth.identity.email) {
+  if (!auth.identity.email || !auth.identity.emailVerified) {
     return createErrorResponse({ status: 403, message: "A verified email address is required to accept an invitation" });
   }
   const body = await request.json().catch(() => null) as { token?: unknown } | null;

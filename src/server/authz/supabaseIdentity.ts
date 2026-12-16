@@ -3,11 +3,14 @@ import { createErrorResponse } from "@/lib/api/errorResponse";
 export interface SupabaseIdentity {
   id: string;
   email: string | null;
+  emailVerified: boolean;
 }
 
 type SupabaseUserResponse = {
   id?: unknown;
   email?: unknown;
+  email_confirmed_at?: unknown;
+  confirmed_at?: unknown;
 };
 
 function getSupabaseConfig(): { url: string; publishableKey: string } | null {
@@ -102,6 +105,7 @@ export async function resolveSupabaseIdentity(request: Request): Promise<
       identity: {
         id: user.id,
         email: typeof user.email === "string" ? user.email : null,
+        emailVerified: Boolean(user.email_confirmed_at || user.confirmed_at),
       },
     };
   } catch {

@@ -302,14 +302,16 @@ export function getConversationTurnPage(
 ): ConversationTurnPage {
   const db = getDbInstance();
   const limit = Math.max(1, Math.min(opts.limit ?? 20, 500));
+  const workspaceFilter = opts.workspaceId ? " AND workspace_id = ?" : "";
+  const workspaceParams = opts.workspaceId ? [opts.workspaceId] : [];
 
   if (opts.afterSeq != null) {
     const rows = db
       .prepare(
         `SELECT rowid as seq, * FROM conversation_turn_nodes
-         WHERE conversation_id = ? AND rowid > ? AND workspace_id = ? ORDER BY rowid ASC`
+         WHERE conversation_id = ? AND rowid > ?${workspaceFilter} ORDER BY rowid ASC`
       )
-      .all(conversationId, opts.afterSeq, opts.workspaceId);
+      .all(conversationId, opts.afterSeq, ...workspaceParams);
     return { nodes: rows.map(toTurnNodeWithSeq), hasMore: false };
   }
 
@@ -318,15 +320,15 @@ export function getConversationTurnPage(
       ? db
           .prepare(
             `SELECT rowid as seq, * FROM conversation_turn_nodes
-             WHERE conversation_id = ? AND rowid < ? AND workspace_id = ? ORDER BY rowid DESC LIMIT ?`
+             WHERE conversation_id = ? AND rowid < ?${workspaceFilter} ORDER BY rowid DESC LIMIT ?`
           )
-          .all(conversationId, opts.beforeSeq, opts.workspaceId, limit + 1)
+          .all(conversationId, opts.beforeSeq, ...workspaceParams, limit + 1)
       : db
           .prepare(
             `SELECT rowid as seq, * FROM conversation_turn_nodes
-             WHERE conversation_id = ? AND workspace_id = ? ORDER BY rowid DESC LIMIT ?`
+             WHERE conversation_id = ?${workspaceFilter} ORDER BY rowid DESC LIMIT ?`
           )
-          .all(conversationId, opts.workspaceId, limit + 1);
+          .all(conversationId, ...workspaceParams, limit + 1);
 
   const hasMore = rows.length > limit;
   const page = (hasMore ? rows.slice(0, limit) : rows).reverse();

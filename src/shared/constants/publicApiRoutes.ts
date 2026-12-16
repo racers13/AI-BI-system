@@ -39,6 +39,10 @@ const PUBLIC_API_ROUTE_PREFIXES = [
   // session's own olx_ token; no credential only from a trusted loopback peer with
   // REQUIRE_API_KEY off. A launch token is never a management credential. Do not widen.
   "/api/launch/",
+  // Unified App workspace endpoints authenticate every request independently with a
+  // server-verified Supabase Auth access token and enforce workspace RBAC in handlers.
+  // Keep this as a dedicated trailing-slash prefix; do not broaden to /api/.
+  "/api/unified/",
 ];
 
 // Single routes, public by EXACT path (both spellings) — never by prefix.

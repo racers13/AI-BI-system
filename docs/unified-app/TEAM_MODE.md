@@ -28,7 +28,7 @@ The timestamped migration `20261216063100_unified_workspaces.sql` introduces:
 - `unified_workspace_invitations`: expiring, revocable invitations; store only token hashes.
 - `unified_workspace_audit`: append-oriented record of membership and configuration changes.
 
-Identity IDs are opaque strings supplied by the configured identity provider (planned Supabase Auth integration). No Supabase service-role key or privileged credential belongs in browser code.
+Identity IDs are opaque strings supplied by Supabase Auth. The server verifies each bearer token against Supabase Auth before resolving the immutable user ID. No Supabase service-role key or privileged credential belongs in browser code.
 
 ## Authorization contract
 
@@ -43,7 +43,7 @@ Identity IDs are opaque strings supplied by the configured identity provider (pl
 
 ## MVP delivery sequence
 
-1. Workspace and membership persistence (migration 242).
+1. Workspace and membership persistence (`20261216063100_unified_workspaces.sql`).
 2. Server-side identity adapter and workspace authorization service.
 3. Workspace CRUD and member/invitation API.
 4. Workspace selector and member-management UI.
@@ -53,4 +53,4 @@ Identity IDs are opaque strings supplied by the configured identity provider (pl
 
 ## Security / rollout notes
 
-Migration 242 creates SQLite tables only. It does not claim that Supabase Auth is already wired into OmniRoute, nor does it enable multi-user access by itself. Do not expose workspace APIs until the server identity adapter and authorization checks are implemented. Existing single-user/local installations must continue to work unchanged.
+The workspace migration creates SQLite tables only. Supabase Auth and the workspace/member endpoints are implemented, but the shared-resource scope steps below are not complete. Existing chat/conversation, agent, combo, RAG, file, Python/SQL and monitoring data is not yet isolated by workspace. Do not use those resources collaboratively or enable multi-user deployment until every corresponding read/write/delete path is scoped and covered by cross-workspace isolation tests. Existing single-user/local installations must continue to work unchanged.

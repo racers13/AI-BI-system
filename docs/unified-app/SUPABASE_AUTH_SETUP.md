@@ -32,7 +32,7 @@ The path subtree is classified PUBLIC only so it can reach its own handler-level
 | GET | `/api/unified/workspaces/:id/members` | `members:read` |
 | POST | `/api/unified/workspaces/:id/members` | `members:invite`; create an email-bound invitation (7-day expiry) |
 | PATCH | `/api/unified/workspaces/:id/members/:userId` | `members:manage`; change to admin/member/viewer |
-| DELETE | `/api/unified/workspaces/:id/members/:userId` | `members:manage`; remove member |
+| DELETE | `/api/unified/workspaces/:id/members/:userId` | `members:manage`; remove member |\n| POST | `/api/unified/workspaces/:id/ownership` | Current owner transfers ownership to an existing member; previous owner becomes admin |
 | POST | `/api/unified/invitations/accept` | Signed-in user accepts an invitation using its one-time token and verified email |
 
 All responses are marked no-store/private where they contain workspace information. Non-members receive 404 to avoid disclosing workspace existence. A missing or invalid token receives 401; missing server configuration or an Auth service outage receives 503.
@@ -44,7 +44,7 @@ All responses are marked no-store/private where they contain workspace informati
 - Member: read and write permitted shared resources.
 - Viewer: read-only shared resources.
 
-Ownership transfer is currently exposed in the domain service but does not yet have an HTTP endpoint. Invitation creation stores only a SHA-256 token hash; the raw one-time token is returned once to the authorized inviter. Acceptance requires a valid Supabase access token and a verified email matching the invitation. Email delivery is not configured yet, so the inviter must deliver the returned token through a trusted channel.
+Ownership transfer is exposed through `POST /api/unified/workspaces/:id/ownership`; only the current owner can transfer it to an existing member. The operation updates both roles atomically and records an audit event. Invitation creation stores only a SHA-256 token hash; the raw one-time token is returned once to the authorized inviter. Acceptance requires a valid Supabase access token and a verified email matching the invitation. Email delivery is not configured yet, so the inviter must deliver the returned token through a trusted channel.
 
 ## Important boundaries
 
@@ -56,7 +56,7 @@ Ownership transfer is currently exposed in the domain service but does not yet h
 
 ## Validation checklist
 
-1. Run `node --import tsx/esm --test tests/unit/authz/public-route-exact-match.test.ts tests/unit/authz/classify.test.ts`.
+1. Run `node --import tsx/esm --test tests/unit/authz/public-route-exact-match.test.ts tests/unit/authz/classify.test.ts tests/unit/authz/unified-workspace-policy.test.ts`.
 2. Run `npm run check:api-typecheck` if available, then the repository's API Route Typecheck workflow.
 3. Apply the SQLite migration on a disposable test database and exercise create/list/member/role/removal operations.
 4. Verify 401 (missing/invalid token), 503 (missing config/Auth outage), 404 (non-member), and 403 (insufficient role).

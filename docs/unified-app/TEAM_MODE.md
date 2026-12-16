@@ -21,7 +21,7 @@ The owner role must remain assigned to at least one active member. An invitation
 
 ## Data model
 
-Migration 242 introduces:
+The timestamped migration `20261216063100_unified_workspaces.sql` introduces:
 
 - `unified_workspaces`: workspace identity, slug, creator and lifecycle.
 - `unified_workspace_members`: user-to-workspace membership and role.

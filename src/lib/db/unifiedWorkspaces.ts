@@ -270,3 +270,110 @@ export function removeUnifiedWorkspaceMember(input: {
     return true;
   })();
 }
+
+
+export interface UnifiedWorkspaceInvitation {
+  id: string;
+  workspaceId: string;
+  email: string;
+  role: Exclude<UnifiedWorkspaceRole, "owner">;
+  expiresAt: string;
+}
+
+type InvitationRow = {
+  id: string;
+  workspace_id: string;
+  email: string;
+  role: Exclude<UnifiedWorkspaceRole, "owner">;
+  token_hash: string;
+  invited_by: string;
+  expires_at: string;
+  accepted_at: string | null;
+  revoked_at: string | null;
+};
+
+function toInvitation(row: InvitationRow): UnifiedWorkspaceInvitation {
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    email: row.email,
+    role: row.role,
+    expiresAt: row.expires_at,
+  };
+}
+
+export function createUnifiedWorkspaceInvitation(input: {
+  workspaceId: string;
+  email: string;
+  role: Exclude<UnifiedWorkspaceRole, "owner">;
+  tokenHash: string;
+  invitedBy: string;
+  expiresAt: string;
+}): UnifiedWorkspaceInvitation {
+  const db = getDbInstance();
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  const email = requiredText(input.email, "email", 320).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("A valid email address is required");
+  if (!["admin", "member", "viewer"].includes(input.role)) throw new Error("Invalid invitation role");
+  if (!/^[a-f0-9]{64}$/i.test(input.tokenHash)) throw new Error("Invalid invitation token hash");
+  db.transaction(() => {
+    const workspace = db
+      .prepare("SELECT id FROM unified_workspaces WHERE id = ? AND archived_at IS NULL")
+      .get(input.workspaceId);
+    if (!workspace) throw new Error("Workspace not found");
+    db.prepare(
+      "UPDATE unified_workspace_invitations SET revoked_at = ? WHERE workspace_id = ? AND email = ? COLLATE NOCASE AND accepted_at IS NULL AND revoked_at IS NULL"
+    ).run(now, input.workspaceId, email);
+    db.prepare(
+      "INSERT INTO unified_workspace_invitations (id, workspace_id, email, role, token_hash, invited_by, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+    ).run(id, input.workspaceId, email, input.role, input.tokenHash, input.invitedBy, input.expiresAt, now);
+    db.prepare(
+      "INSERT INTO unified_workspace_audit (id, workspace_id, actor_user_id, action, resource_type, resource_id, details_json, created_at) VALUES (?, ?, ?, 'member.invited', 'invitation', ?, ?, ?)"
+    ).run(crypto.randomUUID(), input.workspaceId, input.invitedBy, id, JSON.stringify({ email, role: input.role, expiresAt: input.expiresAt }), now);
+  })();
+  return { id, workspaceId: input.workspaceId, email, role: input.role, expiresAt: input.expiresAt };
+}
+
+export function acceptUnifiedWorkspaceInvitation(input: {
+  tokenHash: string;
+  userId: string;
+  email: string;
+}): UnifiedWorkspaceMembership {
+  const db = getDbInstance();
+  const now = new Date().toISOString();
+  const email = input.email.trim().toLowerCase();
+  let workspaceId = "";
+  db.transaction(() => {
+    const invitation = db
+      .prepare(
+        "SELECT * FROM unified_workspace_invitations WHERE token_hash = ? AND accepted_at IS NULL AND revoked_at IS NULL"
+      )
+      .get(input.tokenHash) as InvitationRow | undefined;
+    if (!invitation) throw new Error("Invitation is invalid, expired, or already used");
+    if (Date.parse(invitation.expires_at) <= Date.now()) throw new Error("Invitation has expired");
+    if (invitation.email.toLowerCase() !== email) throw new Error("Invitation email does not match the signed-in user");
+    const workspace = db
+      .prepare("SELECT id FROM unified_workspaces WHERE id = ? AND archived_at IS NULL")
+      .get(invitation.workspace_id);
+    if (!workspace) throw new Error("Workspace not found");
+    const existing = db
+      .prepare("SELECT user_id FROM unified_workspace_members WHERE workspace_id = ? AND user_id = ?")
+      .get(invitation.workspace_id, input.userId);
+    if (existing) throw new Error("User is already a workspace member");
+    db.prepare(
+      "INSERT INTO unified_workspace_members (workspace_id, user_id, role, joined_at, invited_by) VALUES (?, ?, ?, ?, ?)"
+    ).run(invitation.workspace_id, input.userId, invitation.role, now, invitation.invited_by);
+    const update = db
+      .prepare(
+        "UPDATE unified_workspace_invitations SET accepted_at = ? WHERE id = ? AND accepted_at IS NULL AND revoked_at IS NULL"
+      )
+      .run(now, invitation.id);
+    if (update.changes !== 1) throw new Error("Invitation has already been used");
+    db.prepare(
+      "INSERT INTO unified_workspace_audit (id, workspace_id, actor_user_id, action, resource_type, resource_id, details_json, created_at) VALUES (?, ?, ?, 'member.joined', 'user', ?, ?, ?)"
+    ).run(crypto.randomUUID(), invitation.workspace_id, input.userId, input.userId, JSON.stringify({ invitationId: invitation.id, role: invitation.role }), now);
+    workspaceId = invitation.workspace_id;
+  })();
+  return getUnifiedWorkspaceMembership(workspaceId, input.userId)!;
+}

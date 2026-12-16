@@ -298,7 +298,7 @@ export interface ConversationTurnPage {
  */
 export function getConversationTurnPage(
   conversationId: string,
-  opts: { limit?: number; beforeSeq?: number; afterSeq?: number } = {}
+  opts: { limit?: number; beforeSeq?: number; afterSeq?: number; workspaceId?: string } = {}
 ): ConversationTurnPage {
   const db = getDbInstance();
   const limit = Math.max(1, Math.min(opts.limit ?? 20, 500));
@@ -307,9 +307,9 @@ export function getConversationTurnPage(
     const rows = db
       .prepare(
         `SELECT rowid as seq, * FROM conversation_turn_nodes
-         WHERE conversation_id = ? AND rowid > ? ORDER BY rowid ASC`
+         WHERE conversation_id = ? AND rowid > ? AND workspace_id = ? ORDER BY rowid ASC`
       )
-      .all(conversationId, opts.afterSeq);
+      .all(conversationId, opts.afterSeq, opts.workspaceId);
     return { nodes: rows.map(toTurnNodeWithSeq), hasMore: false };
   }
 
@@ -318,15 +318,15 @@ export function getConversationTurnPage(
       ? db
           .prepare(
             `SELECT rowid as seq, * FROM conversation_turn_nodes
-             WHERE conversation_id = ? AND rowid < ? ORDER BY rowid DESC LIMIT ?`
+             WHERE conversation_id = ? AND rowid < ? AND workspace_id = ? ORDER BY rowid DESC LIMIT ?`
           )
-          .all(conversationId, opts.beforeSeq, limit + 1)
+          .all(conversationId, opts.beforeSeq, opts.workspaceId, limit + 1)
       : db
           .prepare(
             `SELECT rowid as seq, * FROM conversation_turn_nodes
-             WHERE conversation_id = ? ORDER BY rowid DESC LIMIT ?`
+             WHERE conversation_id = ? AND workspace_id = ? ORDER BY rowid DESC LIMIT ?`
           )
-          .all(conversationId, limit + 1);
+          .all(conversationId, opts.workspaceId, limit + 1);
 
   const hasMore = rows.length > limit;
   const page = (hasMore ? rows.slice(0, limit) : rows).reverse();
@@ -438,29 +438,32 @@ export function listMultiTurnConversations(
   filter: {
     limit?: number;
     offset?: number;
+    workspaceId?: string;
   } = {}
 ): { rows: MultiTurnConversationRow[]; total: number } {
   const db = getDbInstance();
   const limit = Math.max(1, Math.min(filter.limit ?? 50, 200));
   const offset = Math.max(0, filter.offset ?? 0);
+  const workspaceClause = filter.workspaceId ? "ac.workspace_id = ? AND " : "";
+  const workspaceParams = filter.workspaceId ? [filter.workspaceId] : [];
 
   const total = asRecord(
     db
       .prepare(
         `SELECT COUNT(*) as c FROM agentic_conversations ac
-         WHERE (SELECT COUNT(*) FROM conversation_turn_nodes n WHERE n.conversation_id = ac.id) >= 2`
+         WHERE ${workspaceClause}(SELECT COUNT(*) FROM conversation_turn_nodes n WHERE n.conversation_id = ac.id AND n.workspace_id IS ac.workspace_id) >= 2`
       )
-      .get()
+      .get(...workspaceParams)
   ).c as number;
 
   const rows = db
     .prepare(
       `${MULTI_TURN_CONVERSATION_SELECT}
-       WHERE (SELECT COUNT(*) FROM conversation_turn_nodes n WHERE n.conversation_id = ac.id) >= 2
+       WHERE ${workspaceClause}(SELECT COUNT(*) FROM conversation_turn_nodes n WHERE n.conversation_id = ac.id AND n.workspace_id IS ac.workspace_id) >= 2
        ORDER BY ac.last_seen_at DESC
        LIMIT ? OFFSET ?`
     )
-    .all(limit, offset);
+    .all(...workspaceParams, limit, offset);
 
   return {
     total: Number(total ?? 0),
@@ -508,8 +511,10 @@ const MULTI_TURN_CONVERSATION_SELECT = `
  * specifically-requested conversation should resolve even if it hasn't (yet)
  * reached 2 turn nodes.
  */
-export function getMultiTurnConversationById(id: string): MultiTurnConversationRow | null {
+export function getMultiTurnConversationById(id: string, workspaceId?: string): MultiTurnConversationRow | null {
   const db = getDbInstance();
-  const row = db.prepare(`${MULTI_TURN_CONVERSATION_SELECT} WHERE ac.id = ?`).get(id);
+  const row = workspaceId
+    ? db.prepare(`${MULTI_TURN_CONVERSATION_SELECT} WHERE ac.id = ? AND ac.workspace_id = ?`).get(id, workspaceId)
+    : db.prepare(`${MULTI_TURN_CONVERSATION_SELECT} WHERE ac.id = ?`).get(id);
   return row ? toMultiTurnConversationRow(row) : null;
 }

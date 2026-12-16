@@ -1,0 +1,45 @@
+# Unified App resource isolation — implementation status
+
+## Contract
+
+- The active workspace is selected with the `x-unified-workspace-id` request header.
+- The header is a selector only. The server must authenticate the Supabase bearer token and resolve current membership and role from SQLite on every request.
+- Never accept a workspace role, user ID, or membership assertion from the browser.
+- Resource reads, creates, updates, deletes, background jobs, exports, and derived monitoring records must all carry the same workspace boundary.
+- A resource without a workspace association is legacy instance-level data. It must not be auto-assigned to the first workspace or exposed in a workspace-scoped view.
+
+## Foundation delivered
+
+Migration `20261216173000_unified_resource_workspace_scope.sql` adds nullable `workspace_id` foreign keys and indexes to:
+
+- `agentic_conversations`
+- `conversation_turn_nodes`
+- `files`
+- `batches`
+
+Existing rows remain NULL by design. This migration does not itself complete isolation; query and write paths must be updated before the workspace can use these resource families.
+
+`src/server/authz/workspaceResourceContext.ts` provides:
+
+- `resolveOptionalWorkspaceResourceContext`: preserves existing single-user OmniRoute requests when the workspace header is absent; when present, verifies Supabase identity, workspace membership, and requested permission.
+- `requireWorkspaceResourceContext`: strict helper for Unified-only endpoints; missing active workspace is rejected.
+
+## Integration progress
+
+- **Conversations — read path partially scoped:** list, single-record lookup, and turn-page queries accept a verified workspace context and filter by `workspace_id`. Cross-workspace and legacy rows are excluded from workspace-scoped reads. The conversation tracker still needs workspace propagation for creation, continuation, and turn writes.
+- **Files — read path partially scoped:** workspace-aware metadata/content getters and list queries are implemented; `GET /api/files` and `GET /api/files/:id/content` resolve membership and use the workspace filter. Upload, delete, batch operations, and background file references still need integration.
+- **Shared workspace resolver and nullable schema columns — implemented as foundation:** see above. This is not a release gate pass.
+
+## Required integration sequence
+
+1. **Conversations and chat history:** pass the authenticated workspace through the conversation tracker when creating or updating roots and turns; reject cross-workspace IDs on every mutation and transcript lookup; scope related call-log artifacts and exports.
+2. **Files and batches:** scope upload, delete, batch creation, batch polling, and all input/output/error file references. Never infer workspace from a client-supplied file ID.
+3. **Agents and runs:** scope agent definitions, versions, runs, run events, artifacts, and tool execution. Re-check workspace permission when a run starts and when a background worker resumes it.
+4. **RAG and memory:** scope collections, chunks, embeddings, retrieval, citations, reindexing, deletion, and caches. Cache keys must include workspace ID.
+5. **Python / SQL:** scope job records, uploaded inputs, outputs, database connections, and execution logs; enforce workspace permission before dispatch and before returning artifacts.
+6. **Monitoring and audit:** scope run metrics, token/cost attribution, logs, traces, and audit events. Do not expose instance-wide operational secrets or provider credentials to workspace members.
+7. **Verification:** migration-on-disposable-SQLite test, role matrix, two-workspace IDOR tests for every read/write/delete path, and regression tests for requests without a workspace header.
+
+## Rollout gate
+
+Team collaboration over existing resources remains disabled until all seven integration groups above are implemented and tested. A schema column or a route-level membership check alone is not proof of isolation. Keep PR #1 open and unmerged until the full suite and build pass.

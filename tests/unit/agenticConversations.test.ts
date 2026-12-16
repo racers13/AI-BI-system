@@ -25,6 +25,7 @@ const {
   updateAgenticConversation,
   touchOrCreateExternalConversation,
   listMultiTurnConversations,
+  getMultiTurnConversationById,
   getConversationTurnIndex,
   insertConversationTurnNodes,
   getConversationTurnPage,
@@ -301,4 +302,43 @@ test("resolveCallLogIdsByCorrelationIds returns an empty map for an empty/all-fa
 
 test.after(async () => {
   await cleanupTempDataDir(process.env.DATA_DIR!);
+});
+
+
+test("workspace-scoped conversation reads never return another workspace or legacy rows", () => {
+  const db = getDbInstance();
+  const inA = createAgenticConversation({ id: "conv-workspace-a", apiKeyId: null, fingerprintHash: "fp-ws-a" });
+  const inB = createAgenticConversation({ id: "conv-workspace-b", apiKeyId: null, fingerprintHash: "fp-ws-b" });
+  const legacy = createAgenticConversation({ id: "conv-workspace-legacy", apiKeyId: null, fingerprintHash: "fp-ws-legacy" });
+
+  for (const [conversationId, prefix] of [
+    [inA.id, "a"],
+    [inB.id, "b"],
+    [legacy.id, "legacy"],
+  ] as const) {
+    insertConversationTurnNodes(conversationId, `corr-${prefix}`, [
+      { id: `node-${prefix}-1`, parentId: null, role: "user", contentHash: `hash-${prefix}-1` },
+      { id: `node-${prefix}-2`, parentId: `node-${prefix}-1`, role: "assistant", contentHash: `hash-${prefix}-2` },
+    ]);
+  }
+
+  db.prepare("UPDATE agentic_conversations SET workspace_id = ? WHERE id = ?").run("workspace-a", inA.id);
+  db.prepare("UPDATE conversation_turn_nodes SET workspace_id = ? WHERE conversation_id = ?").run("workspace-a", inA.id);
+  db.prepare("UPDATE agentic_conversations SET workspace_id = ? WHERE id = ?").run("workspace-b", inB.id);
+  db.prepare("UPDATE conversation_turn_nodes SET workspace_id = ? WHERE conversation_id = ?").run("workspace-b", inB.id);
+
+  const scoped = listMultiTurnConversations({ workspaceId: "workspace-a" });
+  assert.deepEqual(scoped.rows.map((row) => row.id), [inA.id]);
+  assert.equal(scoped.total, 1);
+  assert.equal(getMultiTurnConversationById(inA.id, "workspace-a")?.id, inA.id);
+  assert.equal(getMultiTurnConversationById(inB.id, "workspace-a"), null);
+  assert.equal(getMultiTurnConversationById(legacy.id, "workspace-a"), null);
+
+  const treeA = getConversationTurnPage(inA.id, { workspaceId: "workspace-a" });
+  assert.equal(treeA.nodes.length, 2);
+  assert.equal(getConversationTurnPage(inA.id, { workspaceId: "workspace-b" }).nodes.length, 0);
+  assert.equal(getConversationTurnPage(legacy.id, { workspaceId: "workspace-a" }).nodes.length, 0);
+
+  // The unscoped legacy behavior is intentionally unchanged.
+  assert.equal(getConversationTurnPage(legacy.id).nodes.length, 2);
 });

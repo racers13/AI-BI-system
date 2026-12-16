@@ -153,6 +153,18 @@ const cases: Case[] = [
     expectedClass: "PUBLIC",
   },
   {
+    name: "/api/unified/* is PUBLIC only because handlers verify Supabase Auth and workspace RBAC",
+    path: "/api/unified/workspaces/ws-1/members",
+    method: "POST",
+    expectedClass: "PUBLIC",
+  },
+  {
+    name: "/api/unifiedX is not part of the workspace API subtree",
+    path: "/api/unifiedX/workspaces",
+    method: "GET",
+    expectedClass: "MANAGEMENT",
+  },
+  {
     name: "/api/init is MANAGEMENT (starts background jobs)",
     path: "/api/init",
     method: "GET",

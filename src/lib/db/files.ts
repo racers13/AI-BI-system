@@ -13,10 +13,11 @@ export interface FileRecord {
   apiKeyId?: string | null;
   expiresAt?: number | null;
   deletedAt?: number | null;
+  workspaceId?: string | null;
 }
 
 const FILE_METADATA_COLUMNS =
-  "id, bytes, created_at, filename, purpose, mime_type, api_key_id, expires_at, deleted_at";
+  "id, bytes, created_at, filename, purpose, mime_type, api_key_id, expires_at, deleted_at, workspace_id";
 
 export function createFile(file: Omit<FileRecord, "id" | "createdAt">): FileRecord {
   const db = getDbInstance();
@@ -40,12 +41,13 @@ export function createFile(file: Omit<FileRecord, "id" | "createdAt">): FileReco
     apiKeyId: file.apiKeyId ?? null,
     expiresAt: expiresAt ?? null,
     deletedAt: null,
+    workspaceId: file.workspaceId ?? null,
   };
 
   db.prepare(
     `
-    INSERT INTO files (id, bytes, created_at, filename, purpose, content, mime_type, api_key_id, expires_at, deleted_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO files (id, bytes, created_at, filename, purpose, content, mime_type, api_key_id, expires_at, deleted_at, workspace_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `
   ).run(
     record.id,
@@ -57,25 +59,26 @@ export function createFile(file: Omit<FileRecord, "id" | "createdAt">): FileReco
     record.mimeType,
     record.apiKeyId,
     record.expiresAt,
-    record.deletedAt
+    record.deletedAt,
+    record.workspaceId
   );
 
   return record;
 }
 
-export function getFile(id: string): FileRecord | null {
+export function getFile(id: string, workspaceId?: string): FileRecord | null {
   const db = getDbInstance();
   const row = db
-    .prepare(`SELECT ${FILE_METADATA_COLUMNS} FROM files WHERE id = ? AND deleted_at IS NULL`)
-    .get(id);
+    .prepare(`SELECT ${FILE_METADATA_COLUMNS} FROM files WHERE id = ? AND deleted_at IS NULL${workspaceId ? " AND workspace_id = ?" : ""}`)
+    .get(...(workspaceId ? [id, workspaceId] : [id]));
   return row ? (rowToCamel(row) as unknown as FileRecord) : null;
 }
 
-export function getFileContent(id: string): Buffer | null {
+export function getFileContent(id: string, workspaceId?: string): Buffer | null {
   const db = getDbInstance();
   const row = db
-    .prepare("SELECT content FROM files WHERE id = ? AND deleted_at IS NULL")
-    .get(id) as { content: Buffer | Uint8Array | string | null } | undefined;
+    .prepare(`SELECT content FROM files WHERE id = ? AND deleted_at IS NULL${workspaceId ? " AND workspace_id = ?" : ""}`)
+    .get(...(workspaceId ? [id, workspaceId] : [id])) as { content: Buffer | Uint8Array | string | null } | undefined;
   if (!row?.content) return null;
   return Buffer.isBuffer(row.content) ? row.content : Buffer.from(row.content);
 }
@@ -83,6 +86,7 @@ export function getFileContent(id: string): Buffer | null {
 export function listFiles(
   options: {
     apiKeyId?: string;
+    workspaceId?: string;
     purpose?: string;
     limit?: number;
     after?: string;
@@ -90,10 +94,15 @@ export function listFiles(
   } = {}
 ): FileRecord[] {
   const db = getDbInstance();
-  const { apiKeyId, purpose, limit = 20, after, order = "desc" } = options;
+  const { apiKeyId, workspaceId, purpose, limit = 20, after, order = "desc" } = options;
 
   let query = `SELECT ${FILE_METADATA_COLUMNS} FROM files WHERE deleted_at IS NULL`;
   const params: any[] = [];
+
+  if (workspaceId) {
+    query += " AND workspace_id = ?";
+    params.push(workspaceId);
+  }
 
   if (apiKeyId) {
     query += " AND api_key_id = ?";
@@ -113,7 +122,7 @@ export function listFiles(
     // existence + timestamp oracle for another tenant's file. When this call
     // IS owner-scoped, a cursor belonging to a DIFFERENT owner is treated
     // exactly like an unknown one (ignored) instead of trusted.
-    const resolvedAfterFile = getFile(after);
+    const resolvedAfterFile = getFile(after, workspaceId);
     const afterFile =
       apiKeyId && resolvedAfterFile && resolvedAfterFile.apiKeyId !== apiKeyId
         ? null
@@ -136,11 +145,15 @@ export function listFiles(
   return rows.map((row) => rowToCamel(row) as unknown as FileRecord);
 }
 
-export function countFiles(options: { apiKeyId?: string; purpose?: string } = {}): number {
+export function countFiles(options: { apiKeyId?: string; workspaceId?: string; purpose?: string } = {}): number {
   const db = getDbInstance();
-  const { apiKeyId, purpose } = options;
+  const { apiKeyId, workspaceId, purpose } = options;
   let query = "SELECT COUNT(*) as c FROM files WHERE deleted_at IS NULL";
   const params: any[] = [];
+  if (workspaceId) {
+    query += " AND workspace_id = ?";
+    params.push(workspaceId);
+  }
   if (apiKeyId) {
     query += " AND api_key_id = ?";
     params.push(apiKeyId);

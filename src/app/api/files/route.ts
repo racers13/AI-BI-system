@@ -1,9 +1,25 @@
 import { NextResponse } from "next/server";
 import { parseIntegerQueryParam } from "@/lib/api/queryIntegerParam";
 import { listFiles } from "@/lib/db/files";
+import { resolveOptionalWorkspaceResourceContext } from "@/server/authz/workspaceResourceContext";
 import { getApiKeyRequestScope, resolveListScope } from "@/app/api/v1/_helpers/apiKeyScope";
 
 export async function GET(request: Request) {
+  const workspaceResult = await resolveOptionalWorkspaceResourceContext(request, "resources:read");
+  if (!workspaceResult.ok) return workspaceResult.response;
+  if (workspaceResult.scope.mode === "workspace") {
+    try {
+      const url = new URL(request.url);
+      const parsedLimit = parseIntegerQueryParam(url.searchParams, "limit", 100);
+      if (parsedLimit.ok === false) return parsedLimit.response;
+      const files = listFiles({ limit: parsedLimit.value, workspaceId: workspaceResult.scope.context.workspaceId });
+      return NextResponse.json({ files }, { headers: { "Cache-Control": "private, no-store" } });
+    } catch (error) {
+      console.log("Error fetching workspace files:", error);
+      return NextResponse.json({ error: "Failed to fetch files" }, { status: 500 });
+    }
+  }
+
   const scope = await getApiKeyRequestScope(request);
   if (scope.rejection) return scope.rejection;
 

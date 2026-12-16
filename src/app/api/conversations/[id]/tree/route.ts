@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireManagementAuth } from "@/lib/api/requireManagementAuth";
+import { resolveOptionalWorkspaceResourceContext } from "@/server/authz/workspaceResourceContext";
 import { getConversationTurnPage } from "@/lib/db/agenticConversations";
 import { resolveTurnDisplayContent } from "@omniroute/open-sse/services/conversationTurnContent.ts";
 
@@ -27,8 +28,12 @@ export async function GET(
   req: Request,
   { params }: { params: Promise<{ id: string }> | { id: string } }
 ) {
-  const authError = await requireManagementAuth(req);
-  if (authError) return authError;
+  const workspaceResult = await resolveOptionalWorkspaceResourceContext(req, "resources:read");
+  if (!workspaceResult.ok) return workspaceResult.response;
+  if (workspaceResult.scope.mode === "legacy") {
+    const authError = await requireManagementAuth(req);
+    if (authError) return authError;
+  }
 
   try {
     const { id } = await params;
@@ -41,6 +46,7 @@ export async function GET(
       limit: limitParam != null && limitParam > 0 ? limitParam : undefined,
       beforeSeq: parseSeqParam(searchParams.get("beforeSeq")),
       afterSeq: parseSeqParam(searchParams.get("afterSeq")),
+      workspaceId: workspaceResult.scope.mode === "workspace" ? workspaceResult.scope.context.workspaceId : undefined,
     });
 
     // Nodes store identity only (see migration 154) — resolve each node's

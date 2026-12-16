@@ -76,6 +76,10 @@ test("genuine subtrees stay public all the way down", () => {
   assert.equal(isPublicApiRoute("/api/auth/oidc/callback", "GET"), true);
   assert.equal(isPublicApiRoute("/api/codex/connect/complete", "POST"), true);
   assert.equal(isPublicApiRoute("/api/telegram/update", "POST"), true);
+  assert.equal(isPublicApiRoute("/api/unified/workspaces", "GET"), true);
+  assert.equal(isPublicApiRoute("/api/unified/workspaces/ws-1/members", "POST"), true);
+  assert.equal(isPublicApiRoute("/api/unified/", "GET"), true);
+  assert.equal(isPublicApiRoute("/api/unifiedX/workspaces", "GET"), false);
   assert.equal(isPublicApiRoute("/api/cursor-cli/auth/exchange_user_api_key", "POST"), true);
 });
 

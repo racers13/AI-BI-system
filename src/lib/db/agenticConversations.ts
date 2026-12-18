@@ -47,6 +47,7 @@ function toRow(value: unknown): AgenticConversationRow {
     turnCount: Number(r.turn_count ?? 1),
     firstSeenAt: String(r.first_seen_at ?? ""),
     lastSeenAt: String(r.last_seen_at ?? ""),
+    workspaceId: typeof r.workspace_id === "string" ? r.workspace_id : null,
   };
 }
 
@@ -54,6 +55,7 @@ export function createAgenticConversation(input: {
   id?: string;
   apiKeyId: string | null;
   fingerprintHash: string;
+  workspaceId?: string | null;
 }): AgenticConversationRow {
   const db = getDbInstance();
   const now = new Date().toISOString();
@@ -63,9 +65,9 @@ export function createAgenticConversation(input: {
   // conversation_turn_nodes, migration 156) — 0/'' placeholders only.
   db.prepare(
     `INSERT INTO agentic_conversations
-       (id, api_key_id, fingerprint_hash, last_message_count, last_messages_hash, turn_count, first_seen_at, last_seen_at)
-     VALUES (?, ?, ?, 0, '', 1, ?, ?)`
-  ).run(id, input.apiKeyId, input.fingerprintHash, now, now);
+       (id, api_key_id, fingerprint_hash, last_message_count, last_messages_hash, turn_count, first_seen_at, last_seen_at, workspace_id)
+     VALUES (?, ?, ?, 0, '', 1, ?, ?, ?)`
+  ).run(id, input.apiKeyId, input.fingerprintHash, now, now, input.workspaceId ?? null);
 
   return {
     id,
@@ -74,6 +76,7 @@ export function createAgenticConversation(input: {
     turnCount: 1,
     firstSeenAt: now,
     lastSeenAt: now,
+    workspaceId: input.workspaceId ?? null,
   };
 }
 
@@ -135,8 +138,17 @@ export function findAgenticConversationsByContent(
   return rows.map(toRow);
 }
 
-export function updateAgenticConversation(id: string, patch: { turnCount: number }): void {
+export function updateAgenticConversation(id: string, patch: { turnCount: number }, workspaceId?: string | null): void {
   const db = getDbInstance();
+  if (workspaceId) {
+    db.prepare(`UPDATE agentic_conversations SET turn_count = ?, last_seen_at = ? WHERE id = ? AND workspace_id = ?`).run(
+      patch.turnCount,
+      new Date().toISOString(),
+      id,
+      workspaceId
+    );
+    return;
+  }
   db.prepare(`UPDATE agentic_conversations SET turn_count = ?, last_seen_at = ? WHERE id = ?`).run(
     patch.turnCount,
     new Date().toISOString(),
@@ -243,15 +255,16 @@ export function insertConversationTurnNodes(
     parentId: string | null;
     role: string;
     contentHash: string;
-  }>
+  }>,
+  workspaceId?: string | null
 ): void {
   if (nodes.length === 0) return;
   const db = getDbInstance();
   const now = new Date().toISOString();
   const insert = db.prepare(
     `INSERT OR IGNORE INTO conversation_turn_nodes
-       (id, conversation_id, parent_id, role, content_hash, last_correlation_id, first_seen_at, last_seen_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+       (id, conversation_id, parent_id, role, content_hash, last_correlation_id, first_seen_at, last_seen_at, workspace_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   );
   const insertMany = db.transaction((rows: typeof nodes) => {
     for (const node of rows) {
@@ -263,7 +276,8 @@ export function insertConversationTurnNodes(
         node.contentHash,
         correlationId,
         now,
-        now
+        now,
+        workspaceId ?? null
       );
     }
   });
@@ -383,24 +397,26 @@ export function resolveCallLogIdsByCorrelationIds(correlationIds: string[]): Map
  */
 export function touchOrCreateExternalConversation(
   id: string,
-  ctx: { apiKeyId: string | null }
+  ctx: { apiKeyId: string | null; workspaceId?: string | null }
 ): void {
   const db = getDbInstance();
   const now = new Date().toISOString();
-  const existing = db.prepare(`SELECT id FROM agentic_conversations WHERE id = ?`).get(id);
+  const existing = ctx.workspaceId
+    ? db.prepare(`SELECT id FROM agentic_conversations WHERE id = ? AND workspace_id = ?`).get(id, ctx.workspaceId)
+    : db.prepare(`SELECT id FROM agentic_conversations WHERE id = ? AND workspace_id IS NULL`).get(id);
 
   if (existing) {
     db.prepare(
-      `UPDATE agentic_conversations SET turn_count = turn_count + 1, last_seen_at = ? WHERE id = ?`
-    ).run(now, id);
+      `UPDATE agentic_conversations SET turn_count = turn_count + 1, last_seen_at = ? WHERE id = ? AND workspace_id IS ?`
+    ).run(now, id, ctx.workspaceId ?? null);
     return;
   }
 
   db.prepare(
     `INSERT INTO agentic_conversations
-       (id, api_key_id, fingerprint_hash, last_message_count, last_messages_hash, turn_count, first_seen_at, last_seen_at)
-     VALUES (?, ?, '', 0, '', 1, ?, ?)`
-  ).run(id, ctx.apiKeyId, now, now);
+       (id, api_key_id, fingerprint_hash, last_message_count, last_messages_hash, turn_count, first_seen_at, last_seen_at, workspace_id)
+     VALUES (?, ?, '', 0, '', 1, ?, ?, ?)`
+  ).run(id, ctx.apiKeyId, now, now, ctx.workspaceId ?? null);
 }
 
 export interface MultiTurnConversationRow extends AgenticConversationRow {

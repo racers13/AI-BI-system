@@ -76,3 +76,8 @@ The same branch now adds strict workspace-scoped file operations:
 - Batch-purpose uploads are explicitly rejected until the batch lifecycle is workspace-scoped.
 
 The pre-existing OmniRoute file APIs retain their existing behavior. Unified workspace file operations use the dedicated authenticated `/api/unified/files` subtree.
+
+
+## Batch lifecycle audit
+
+The Batch API and worker lifecycle has been audited. It is not workspace-safe yet: batch DB operations, legacy API routes, checkpoints, and asynchronous output/error handling still need end-to-end workspace propagation. See [BATCH_ISOLATION_AUDIT.md](./BATCH_ISOLATION_AUDIT.md) for the concrete findings and required implementation gates. Unified uploads with purpose `batch` remain blocked; do not enable batch execution in a workspace until those gates and two-workspace tests pass.

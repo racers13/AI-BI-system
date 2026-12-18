@@ -1,9 +1,12 @@
+import { rejectWorkspaceScopedLegacyResource } from "@/server/authz/legacyWorkspaceResourceGate";
 import { NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 import { getBatch } from "@/lib/db/batches";
 import { getApiKeyRequestScope, canAccessOwnedRecord } from "@/app/api/v1/_helpers/apiKeyScope";
 
 export async function GET(request: Request, { params }: { params: { id: string } }) {
+  const workspaceGate = rejectWorkspaceScopedLegacyResource(request, "Batch API");
+  if (workspaceGate) return workspaceGate;
   const scope = await getApiKeyRequestScope(request);
   if (scope.rejection) return scope.rejection;
 

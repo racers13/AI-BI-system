@@ -62,3 +62,17 @@ Implemented in this branch:
 This closes the previously missing workspace propagation for conversation tracking writes, but it does not yet complete the entire chat resource family. Remaining work includes call-log/artifact ownership and export paths, file upload/delete/batch lifecycle, agent execution and background workers, RAG/memory, Python/SQL, monitoring, and end-to-end UI/API integration.
 
 Do not enable general team collaboration or merge the original team-mode PR until all resource families and background paths pass two-workspace isolation tests and the full regression/build gates.
+
+
+## Implementation update — workspace file API
+
+The same branch now adds strict workspace-scoped file operations:
+
+- `GET /api/unified/files` lists only the active workspace's file metadata.
+- `POST /api/unified/files` uploads files only after `resources:write` authorization and persists the workspace ID.
+- `GET /api/unified/files/:id` returns metadata only when the file belongs to the active workspace.
+- `GET /api/unified/files/:id/content` returns bytes only after both membership and workspace ownership checks.
+- `DELETE /api/unified/files/:id` uses a workspace-constrained soft delete; foreign and legacy file IDs return the same not-found result.
+- Batch-purpose uploads are explicitly rejected until the batch lifecycle is workspace-scoped.
+
+The pre-existing OmniRoute file APIs retain their existing behavior. Unified workspace file operations use the dedicated authenticated `/api/unified/files` subtree.

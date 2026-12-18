@@ -37,6 +37,9 @@ export async function POST(request: Request) {
     if (!(file instanceof File) || typeof purpose !== "string" || !purpose.trim()) {
       return NextResponse.json({ error: "A file and purpose are required" }, { status: 400 });
     }
+    if (purpose.trim() === "batch") {
+      return NextResponse.json({ error: "Batch files are not enabled for workspaces until batch lifecycle isolation is complete" }, { status: 409 });
+    }
     if (file.size > MAX_FILE_BYTES) {
       return NextResponse.json({ error: "File exceeds maximum allowed size of 512 MB" }, { status: 413 });
     }

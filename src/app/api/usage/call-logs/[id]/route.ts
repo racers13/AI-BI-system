@@ -1,8 +1,11 @@
+import { rejectWorkspaceScopedLegacyResource } from "@/server/authz/legacyWorkspaceResourceGate";
 import { NextResponse } from "next/server";
 import { requireManagementAuth } from "@/lib/api/requireManagementAuth";
 import { getCallLogById } from "@/lib/usageDb";
 
 export async function GET(request, { params }) {
+  const workspaceGate = rejectWorkspaceScopedLegacyResource(request, "Call logs");
+  if (workspaceGate) return workspaceGate;
   try {
     const authError = await requireManagementAuth(request);
     if (authError) return authError;

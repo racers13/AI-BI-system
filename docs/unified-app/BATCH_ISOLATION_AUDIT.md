@@ -28,3 +28,8 @@ This audit was performed against `feature/unified-resource-isolation`. It is int
 ## Rollout decision
 
 The existing `/api/v1/batches` endpoints remain legacy-only. Unified file upload with purpose `batch` must continue returning a conflict until the entire lifecycle above is implemented and tested. Do not merge this branch or enable team collaboration based on this audit alone.
+
+
+## Follow-up hardening — legacy route interlock
+
+A separate follow-up branch adds a fail-closed HTTP 409 interlock to legacy batch routes whenever `x-unified-workspace-id` is present. This prevents a Unified workspace request from being processed under the legacy API-key/dashboard session scope. It does not change the audit status above: DB operations, checkpoints, workers, and file references are still not workspace-isolated, and Unified batch uploads must remain disabled.

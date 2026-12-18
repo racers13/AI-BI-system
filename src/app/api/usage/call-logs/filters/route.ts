@@ -1,3 +1,4 @@
+import { rejectWorkspaceScopedLegacyResource } from "@/server/authz/legacyWorkspaceResourceGate";
 import { NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 import { requireManagementAuth } from "@/lib/api/requireManagementAuth";
@@ -24,6 +25,8 @@ async function loadOptions(): Promise<CallLogFilterOptions> {
  * logged traffic yet. Account options carry only IDs, provider IDs and display names.
  */
 export async function GET(request: Request) {
+  const workspaceGate = rejectWorkspaceScopedLegacyResource(request, "Call log filters");
+  if (workspaceGate) return workspaceGate;
   try {
     const authError = await requireManagementAuth(request);
     if (authError) return authError;

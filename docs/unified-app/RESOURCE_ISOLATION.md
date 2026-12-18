@@ -81,3 +81,16 @@ The pre-existing OmniRoute file APIs retain their existing behavior. Unified wor
 ## Batch lifecycle audit
 
 The Batch API and worker lifecycle has been audited. It is not workspace-safe yet: batch DB operations, legacy API routes, checkpoints, and asynchronous output/error handling still need end-to-end workspace propagation. See [BATCH_ISOLATION_AUDIT.md](./BATCH_ISOLATION_AUDIT.md) for the concrete findings and required implementation gates. Unified uploads with purpose `batch` remain blocked; do not enable batch execution in a workspace until those gates and two-workspace tests pass.
+
+
+## Temporary legacy-resource interlock
+
+Branch `feature/unified-resource-lifecycle-guards` adds a fail-closed guard for legacy instance-wide Batch and call-log APIs. When the `x-unified-workspace-id` selector is present, the following endpoints return HTTP 409 with `UNIFIED_RESOURCE_NOT_READY` instead of silently using the legacy dashboard/session scope:
+
+- Batch list/create, item read/delete, cancellation, and delete-completed APIs under `/api/v1/batches`.
+- Legacy batch list and item read APIs under `/api/batches`.
+- Call-log list, detail, filter options, and call-log purge APIs.
+
+Requests without a workspace selector retain existing OmniRoute behavior. The guard does **not** make Batch processing or call logs workspace-safe; it prevents the migrated Unified client from falling through to the instance-wide legacy path while the full lifecycle is being implemented. It is not a substitute for workspace ownership on DB rows, artifacts, checkpoints, exports, or workers.
+
+The Unified Batch feature remains unavailable. Do not remove this interlock until Batch records, checkpoints, worker resume/retry/finalization, and input/output/error files are workspace-scoped and two-workspace tests pass. Do not expose call logs or artifacts to workspace members until persisted and in-memory records, detail resolution, artifact reads, filters, exports, retention, and purge operations are scoped and tested.

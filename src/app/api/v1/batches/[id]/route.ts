@@ -1,3 +1,4 @@
+import { rejectWorkspaceScopedLegacyResource } from "@/server/authz/legacyWorkspaceResourceGate";
 import { CORS_HEADERS, credentialRejectionHeaders, handleCorsOptions } from "@/shared/utils/cors";
 import { getBatch, deleteBatch } from "@/lib/db/batches";
 import { NextResponse } from "next/server";
@@ -16,6 +17,8 @@ export async function OPTIONS() {
 }
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const workspaceGate = rejectWorkspaceScopedLegacyResource(request, "Batch API", CORS_HEADERS);
+  if (workspaceGate) return workspaceGate;
   const scope = await getApiKeyRequestScope(request);
   if (scope.rejection) return scope.rejection;
 
@@ -74,6 +77,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 }
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const workspaceGate = rejectWorkspaceScopedLegacyResource(request, "Batch API", CORS_HEADERS);
+  if (workspaceGate) return workspaceGate;
   const scope = await getApiKeyRequestScope(request);
   if (scope.rejection) return scope.rejection;
 

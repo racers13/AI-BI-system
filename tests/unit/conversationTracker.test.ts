@@ -844,3 +844,72 @@ test("resolveConversationId: client-supplied X-Omniroute-Session-Id wins outrigh
 // stores identity only, never turn text (migration 156) — display content is
 // always resolved fresh, full and untruncated, from the call-log artifact
 // (see conversationTurnContent.test.ts).
+
+
+test("computeFingerprintHash separates otherwise identical sessions by workspace", () => {
+  const base = {
+    apiKeyId: "shared-api-key",
+    model: "model-a",
+    toolNames: ["python"],
+    clientSessionId: "same-client-session",
+  };
+  assert.notEqual(
+    computeFingerprintHash({ ...base, workspaceId: "workspace-a" }),
+    computeFingerprintHash({ ...base, workspaceId: "workspace-b" })
+  );
+  assert.notEqual(
+    computeFingerprintHash({ ...base, workspaceId: "workspace-a" }),
+    computeFingerprintHash(base)
+  );
+});
+
+test("resolveConversationId creates independent conversations for the same client session in different workspaces", async () => {
+  const body = { messages: [{ role: "user", content: "same prompt" }] };
+  const shared = {
+    body,
+    model: "model-a",
+    apiKeyId: "shared-api-key",
+    clientSessionIdHeader: null,
+    clientSessionId: "same-client-session",
+  };
+  const a = await resolveConversationId({
+    ...shared,
+    workspaceId: "workspace-a",
+    correlationId: nextCorrelationId(),
+  });
+  const b = await resolveConversationId({
+    ...shared,
+    workspaceId: "workspace-b",
+    correlationId: nextCorrelationId(),
+  });
+
+  assert.notEqual(a.conversationId, b.conversationId);
+  const aTree = getConversationTurnPage(a.conversationId!, { workspaceId: "workspace-a", limit: 500 }).nodes;
+  const bTree = getConversationTurnPage(b.conversationId!, { workspaceId: "workspace-b", limit: 500 }).nodes;
+  const crossRead = getConversationTurnPage(a.conversationId!, { workspaceId: "workspace-b", limit: 500 }).nodes;
+  assert.equal(aTree.length, 1);
+  assert.equal(bTree.length, 1);
+  assert.equal(crossRead.length, 0);
+});
+
+test("resolveConversationId namespaces client-pinned session ids inside a workspace", async () => {
+  const shared = {
+    body: { messages: [{ role: "user", content: "same pinned session" }] },
+    model: "model-a",
+    apiKeyId: "shared-api-key",
+    clientSessionIdHeader: "external-session-id",
+  };
+  const a = await resolveConversationId({
+    ...shared,
+    workspaceId: "workspace-a",
+    correlationId: nextCorrelationId(),
+  });
+  const b = await resolveConversationId({
+    ...shared,
+    workspaceId: "workspace-b",
+    correlationId: nextCorrelationId(),
+  });
+  assert.notEqual(a.conversationId, b.conversationId);
+  assert.match(a.conversationId ?? "", /^conv_ws_/);
+  assert.match(b.conversationId ?? "", /^conv_ws_/);
+});

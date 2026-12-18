@@ -82,6 +82,8 @@ export interface ResolveConversationIdInput {
    * resolve a navigable call_logs.id.
    */
   correlationId: string | null;
+  /** Verified workspace boundary; absent for legacy single-user traffic. */
+  workspaceId?: string | null;
 }
 
 export interface ResolveConversationIdResult {
@@ -255,11 +257,12 @@ export function computeFingerprintHash(input: {
   model: string | null;
   toolNames: string[];
   clientSessionId?: string | null;
+  workspaceId?: string | null;
 }): string {
   if (input.clientSessionId) {
-    return hashHex(["session", input.apiKeyId ?? "", input.clientSessionId].join("|"));
+    return hashHex(["session", input.workspaceId ?? "legacy", input.apiKeyId ?? "", input.clientSessionId].join("|"));
   }
-  const parts = [input.apiKeyId ?? "", input.model ?? "", input.toolNames.join(",")];
+  const parts = [input.workspaceId ?? "legacy", input.apiKeyId ?? "", input.model ?? "", input.toolNames.join(",")];
   // NOTE: no connectionId — conversation identity must not depend on which
   // upstream connection this particular turn happened to be routed to.
   return hashHex(parts.join("|"));
@@ -547,12 +550,13 @@ interface ReconnectContext {
   turnHashes: string[];
   walkBudget: ReconnectWalkBudget;
   correlationId: string | null;
+  workspaceId?: string | null;
 }
 
 /** Continue the first candidate whose chain this request extends; null when none does. */
 function reconnectToCandidates(
   candidates: ReturnType<typeof findAgenticConversationsByFingerprint>,
-  { chainTurns, turnHashes, walkBudget, correlationId }: ReconnectContext
+  { chainTurns, turnHashes, walkBudget, correlationId, workspaceId }: ReconnectContext
 ): ResolveConversationIdResult | null {
   for (const candidate of candidates) {
     const index = getConversationTurnIndex(candidate.id);
@@ -574,7 +578,7 @@ function reconnectToCandidates(
       // Every turn from the reconnect point onward already exists on this
       // chain (e.g. an exact retry, or the whole request is already fully
       // recorded) — a real continuation, nothing new to insert.
-      updateAgenticConversation(candidate.id, { turnCount: candidate.turnCount + 1 });
+      updateAgenticConversation(candidate.id, { turnCount: candidate.turnCount + 1 }, workspaceId);
       return { conversationId: candidate.id, isNewConversation: false };
     }
 
@@ -592,8 +596,8 @@ function reconnectToCandidates(
         candidate.id,
         turnHashes
       );
-      insertConversationTurnNodes(candidate.id, correlationId, newNodes);
-      updateAgenticConversation(candidate.id, { turnCount: candidate.turnCount + 1 });
+      insertConversationTurnNodes(candidate.id, correlationId, newNodes, workspaceId);
+      updateAgenticConversation(candidate.id, { turnCount: candidate.turnCount + 1 }, workspaceId);
       return { conversationId: candidate.id, isNewConversation: false };
     }
 
@@ -629,8 +633,11 @@ export async function resolveConversationId(
   // Same header feature #8249 already reads (chatCore.ts); we don't invent a
   // new prefix so the existing header's contract/format stays unchanged.
   if (input.clientSessionIdHeader && input.clientSessionIdHeader.trim()) {
-    const id = input.clientSessionIdHeader.trim().slice(0, MAX_STORED_ID_LENGTH);
-    touchOrCreateExternalConversation(id, { apiKeyId: input.apiKeyId });
+    const clientId = input.clientSessionIdHeader.trim().slice(0, MAX_STORED_ID_LENGTH);
+    const id = input.workspaceId
+      ? `conv_ws_${hashHex(`${input.workspaceId}|${clientId}`).slice(0, 40)}`
+      : clientId;
+    touchOrCreateExternalConversation(id, { apiKeyId: input.apiKeyId, workspaceId: input.workspaceId });
     return { conversationId: id, isNewConversation: false };
   }
 
@@ -640,6 +647,7 @@ export async function resolveConversationId(
     apiKeyId: input.apiKeyId,
     model: input.model,
     toolNames,
+    workspaceId: input.workspaceId,
   });
   const clientSessionId = input.clientSessionId?.trim().slice(0, MAX_STORED_ID_LENGTH) || null;
   const fingerprintHash = clientSessionId
@@ -648,6 +656,7 @@ export async function resolveConversationId(
         model: null,
         toolNames: [],
         clientSessionId,
+        workspaceId: input.workspaceId,
       })
     : legacyFingerprintHash;
 
@@ -671,6 +680,7 @@ export async function resolveConversationId(
     turnHashes,
     walkBudget,
     correlationId: input.correlationId,
+    workspaceId: input.workspaceId,
   };
   // The apiKeyId + model + toolNames bucket keeps conversations recorded before session
   // bucketing, or before this client started sending a session id, reachable.
@@ -683,11 +693,12 @@ export async function resolveConversationId(
   if (reconnected) return reconnected;
 
   const id = `conv_${randomUUID()}`;
-  createAgenticConversation({ id, apiKeyId: input.apiKeyId, fingerprintHash });
+  createAgenticConversation({ id, apiKeyId: input.apiKeyId, fingerprintHash, workspaceId: input.workspaceId });
   insertConversationTurnNodes(
     id,
     input.correlationId,
-    buildNewNodes(chainTurns, 0, id, id, turnHashes)
+    buildNewNodes(chainTurns, 0, id, id, turnHashes),
+    input.workspaceId
   );
   return { conversationId: id, isNewConversation: true };
 }

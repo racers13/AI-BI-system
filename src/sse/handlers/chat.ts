@@ -11,6 +11,7 @@ export { buildClientRawRequest, resolveDispatchClientRawRequest };
 import { withOmniRouteVersionHeader } from "@/domain/omnirouteResponseMeta";
 import { normalizeReasoningRequest } from "@/shared/reasoning/effortStandardization";
 import { isDetailedLoggingEnabled } from "@/lib/db/detailedLogs";
+import { resolveOptionalWorkspaceResourceContext } from "@/server/authz/workspaceResourceContext";
 import {
   resolvePreviousResponseState,
   withStoredHistory,
@@ -1023,6 +1024,14 @@ async function handleAdmittedChat(
   // agentic_conversations row is only touched once.
   const clientConversationHeader = request.headers.get("x-omniroute-session-id")?.trim() || null;
   let conversationId: string | null = null;
+  const workspaceResult = await resolveOptionalWorkspaceResourceContext(request, "resources:write");
+  // A workspace selector is never trusted by itself. Reject the request if its
+  // Supabase identity or active membership cannot be verified; never silently
+  // downgrade a team request into an unscoped legacy conversation.
+  if (!workspaceResult.ok) return workspaceResult.response;
+  const workspaceId = workspaceResult.scope.mode === "workspace"
+    ? workspaceResult.scope.context.workspaceId
+    : undefined;
   try {
     ({ conversationId } = await resolveConversationId({
       body: body as Record<string, unknown>,
@@ -1031,6 +1040,7 @@ async function handleAdmittedChat(
       clientSessionIdHeader: clientConversationHeader,
       clientSessionId: resolveClientSessionId(request.headers, body),
       correlationId: reqId,
+      workspaceId,
     }));
   } catch (error) {
     // Best-effort tracking: a DB hiccup here must not turn an otherwise-working

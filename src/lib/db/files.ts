@@ -192,6 +192,18 @@ export function deleteFile(id: string): boolean {
   return result.changes > 0;
 }
 
+/** Workspace-scoped soft delete. A mismatched or legacy file is indistinguishable
+ * from a missing file and its bytes are never touched. */
+export function deleteFileInWorkspace(id: string, workspaceId: string): boolean {
+  if (typeof workspaceId !== "string" || workspaceId.trim() === "") {
+    throw new Error("deleteFileInWorkspace: workspaceId is required");
+  }
+  const result = getDbInstance()
+    .prepare("UPDATE files SET deleted_at = ?, content = NULL WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL")
+    .run(Math.floor(Date.now() / 1000), id, workspaceId);
+  return result.changes > 0;
+}
+
 /**
  * Owner-scoped soft delete: same effect as `deleteFile`, but only when the
  * file belongs to `apiKeyId`. Used by the key-scoped completed-batch sweep so

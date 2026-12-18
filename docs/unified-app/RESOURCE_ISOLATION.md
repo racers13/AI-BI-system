@@ -43,3 +43,41 @@ Existing rows remain NULL by design. This migration does not itself complete iso
 ## Rollout gate
 
 Team collaboration over existing resources remains disabled until all seven integration groups above are implemented and tested. A schema column or a route-level membership check alone is not proof of isolation. Keep PR #1 open and unmerged until the full suite and build pass.
+
+
+## Implementation update — conversation write isolation
+
+The dedicated branch `feature/unified-resource-isolation` starts the first resource-family completion pass.
+
+Implemented in this branch:
+
+- Conversation roots persist the verified `workspace_id` on creation.
+- Every newly inserted conversation turn node persists the same `workspace_id`.
+- Conversation fingerprints include the workspace boundary, including client-session fingerprints, so identical prompts/session identifiers in different workspaces cannot reconnect to one another.
+- Client-pinned `x-omniroute-session-id` values are deterministically namespaced for workspace traffic.
+- Conversation continuation updates are constrained by both conversation ID and workspace ID.
+- The chat request path resolves the workspace from the request header through the server-side Supabase identity and membership resolver with `resources:write`; invalid workspace selectors fail closed instead of silently falling back to legacy tracking.
+- Unit coverage has been added for workspace-specific fingerprints, independent conversations, namespaced external sessions, persisted root/turn ownership, and cross-workspace read/update behavior.
+
+This closes the previously missing workspace propagation for conversation tracking writes, but it does not yet complete the entire chat resource family. Remaining work includes call-log/artifact ownership and export paths, file upload/delete/batch lifecycle, agent execution and background workers, RAG/memory, Python/SQL, monitoring, and end-to-end UI/API integration.
+
+Do not enable general team collaboration or merge the original team-mode PR until all resource families and background paths pass two-workspace isolation tests and the full regression/build gates.
+
+
+## Implementation update — workspace file API
+
+The same branch now adds strict workspace-scoped file operations:
+
+- `GET /api/unified/files` lists only the active workspace's file metadata.
+- `POST /api/unified/files` uploads files only after `resources:write` authorization and persists the workspace ID.
+- `GET /api/unified/files/:id` returns metadata only when the file belongs to the active workspace.
+- `GET /api/unified/files/:id/content` returns bytes only after both membership and workspace ownership checks.
+- `DELETE /api/unified/files/:id` uses a workspace-constrained soft delete; foreign and legacy file IDs return the same not-found result.
+- Batch-purpose uploads are explicitly rejected until the batch lifecycle is workspace-scoped.
+
+The pre-existing OmniRoute file APIs retain their existing behavior. Unified workspace file operations use the dedicated authenticated `/api/unified/files` subtree.
+
+
+## Batch lifecycle audit
+
+The Batch API and worker lifecycle has been audited. It is not workspace-safe yet: batch DB operations, legacy API routes, checkpoints, and asynchronous output/error handling still need end-to-end workspace propagation. See [BATCH_ISOLATION_AUDIT.md](./BATCH_ISOLATION_AUDIT.md) for the concrete findings and required implementation gates. Unified uploads with purpose `batch` remain blocked; do not enable batch execution in a workspace until those gates and two-workspace tests pass.

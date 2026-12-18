@@ -1,3 +1,4 @@
+import { rejectWorkspaceScopedLegacyResource } from "@/server/authz/legacyWorkspaceResourceGate";
 import { liveUsageEvidence } from "@/lib/usage/storedUsageEvidence";
 import { isHttpLogError } from "@/shared/utils/upstreamHttp";
 import { NextResponse } from "next/server";
@@ -291,6 +292,8 @@ function loadTotals(filter: CallLogFilter) {
 }
 
 export async function GET(request: Request) {
+  const workspaceGate = rejectWorkspaceScopedLegacyResource(request, "Call logs");
+  if (workspaceGate) return workspaceGate;
   try {
     const authError = await requireManagementAuth(request);
     if (authError) return authError;

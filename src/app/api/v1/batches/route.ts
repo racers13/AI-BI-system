@@ -1,3 +1,4 @@
+import { rejectWorkspaceScopedLegacyResource } from "@/server/authz/legacyWorkspaceResourceGate";
 import { CORS_HEADERS, credentialRejectionHeaders, handleCorsOptions } from "@/shared/utils/cors";
 import { createBatch, listBatches, countBatches } from "@/lib/db/batches";
 import { getFile } from "@/lib/db/files";
@@ -61,6 +62,8 @@ async function authorizeBatchCreate(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const workspaceGate = rejectWorkspaceScopedLegacyResource(request, "Batch API", CORS_HEADERS);
+  if (workspaceGate) return workspaceGate;
   const authorized = await authorizeBatchCreate(request);
   if (authorized.ok === false) return authorized.response;
   const { scope, auth } = authorized;
@@ -131,6 +134,8 @@ export async function POST(request: Request) {
 }
 
 export async function GET(request: Request) {
+  const workspaceGate = rejectWorkspaceScopedLegacyResource(request, "Batch API", CORS_HEADERS);
+  if (workspaceGate) return workspaceGate;
   const scope = await getApiKeyRequestScope(request);
   if (scope.rejection) return scope.rejection;
 

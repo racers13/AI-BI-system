@@ -1,3 +1,4 @@
+import { rejectWorkspaceScopedLegacyResource } from "@/server/authz/legacyWorkspaceResourceGate";
 import { NextResponse } from "next/server";
 import { buildErrorBody } from "@omniroute/open-sse/utils/error";
 import { purgeCallLogs } from "@/lib/db/cleanup";
@@ -6,6 +7,8 @@ import { isAuthenticated } from "@/shared/utils/apiAuth";
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  const workspaceGate = rejectWorkspaceScopedLegacyResource(request, "Call log purge");
+  if (workspaceGate) return workspaceGate;
   if (!(await isAuthenticated(request))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

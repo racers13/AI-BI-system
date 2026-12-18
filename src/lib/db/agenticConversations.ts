@@ -30,6 +30,7 @@ export interface AgenticConversationRow {
   turnCount: number;
   firstSeenAt: string;
   lastSeenAt: string;
+  workspaceId: string | null;
 }
 
 type JsonRecord = Record<string, unknown>;

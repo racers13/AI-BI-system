@@ -597,7 +597,7 @@ function reconnectToCandidates(
         turnHashes
       );
       insertConversationTurnNodes(candidate.id, correlationId, newNodes, workspaceId);
-      updateAgenticConversation(candidate.id, { turnCount: candidate.turnCount + 1 });
+      updateAgenticConversation(candidate.id, { turnCount: candidate.turnCount + 1 }, workspaceId);
       return { conversationId: candidate.id, isNewConversation: false };
     }
 

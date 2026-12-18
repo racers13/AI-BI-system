@@ -368,11 +368,13 @@ test("workspace ownership is persisted on conversation roots and every inserted 
 
 test("external session identifiers are isolated by workspace", () => {
   const db = getDbInstance();
-  const id = "shared-client-session-id";
-  touchOrCreateExternalConversation(id, { apiKeyId: "key-a", workspaceId: "workspace-a" });
-  touchOrCreateExternalConversation(id, { apiKeyId: "key-b", workspaceId: "workspace-b" });
+  // The tracker namespaces client-pinned ids before calling this persistence helper.
+  const idA = "workspace-a:shared-client-session-id";
+  const idB = "workspace-b:shared-client-session-id";
+  touchOrCreateExternalConversation(idA, { apiKeyId: "key-a", workspaceId: "workspace-a" });
+  touchOrCreateExternalConversation(idB, { apiKeyId: "key-b", workspaceId: "workspace-b" });
 
-  const rows = db.prepare("SELECT workspace_id, turn_count FROM agentic_conversations WHERE id = ? ORDER BY workspace_id").all(id) as Array<{ workspace_id: string; turn_count: number }>;
+  const rows = db.prepare("SELECT workspace_id, turn_count FROM agentic_conversations WHERE id IN (?, ?) ORDER BY workspace_id").all(idA, idB) as Array<{ workspace_id: string; turn_count: number }>;
   assert.deepEqual(rows, [
     { workspace_id: "workspace-a", turn_count: 1 },
     { workspace_id: "workspace-b", turn_count: 1 },

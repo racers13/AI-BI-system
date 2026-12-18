@@ -342,3 +342,55 @@ test("workspace-scoped conversation reads never return another workspace or lega
   // The unscoped legacy behavior is intentionally unchanged.
   assert.equal(getConversationTurnPage(legacy.id).nodes.length, 2);
 });
+
+
+test("workspace ownership is persisted on conversation roots and every inserted turn", () => {
+  const db = getDbInstance();
+  const row = createAgenticConversation({
+    apiKeyId: "workspace-key",
+    fingerprintHash: "fp-workspace-owned",
+    workspaceId: "workspace-a",
+  });
+  insertConversationTurnNodes(row.id, "corr-workspace-owned", [
+    { id: "workspace-node-1", parentId: null, role: "user", contentHash: "workspace-hash-1" },
+    { id: "workspace-node-2", parentId: "workspace-node-1", role: "assistant", contentHash: "workspace-hash-2" },
+  ], "workspace-a");
+
+  const root = db.prepare("SELECT workspace_id FROM agentic_conversations WHERE id = ?").get(row.id) as { workspace_id: string };
+  const nodes = db.prepare("SELECT workspace_id FROM conversation_turn_nodes WHERE conversation_id = ? ORDER BY id").all(row.id) as Array<{ workspace_id: string }>;
+  assert.equal(row.workspaceId, "workspace-a");
+  assert.equal(root.workspace_id, "workspace-a");
+  assert.equal(nodes.length, 2);
+  assert.deepEqual(nodes.map((node) => node.workspace_id), ["workspace-a", "workspace-a"]);
+  assert.equal(getConversationTurnPage(row.id, { workspaceId: "workspace-a" }).nodes.length, 2);
+  assert.equal(getConversationTurnPage(row.id, { workspaceId: "workspace-b" }).nodes.length, 0);
+});
+
+test("external session identifiers are isolated by workspace", () => {
+  const db = getDbInstance();
+  const id = "shared-client-session-id";
+  touchOrCreateExternalConversation(id, { apiKeyId: "key-a", workspaceId: "workspace-a" });
+  touchOrCreateExternalConversation(id, { apiKeyId: "key-b", workspaceId: "workspace-b" });
+
+  const rows = db.prepare("SELECT workspace_id, turn_count FROM agentic_conversations WHERE id = ? ORDER BY workspace_id").all(id) as Array<{ workspace_id: string; turn_count: number }>;
+  assert.deepEqual(rows, [
+    { workspace_id: "workspace-a", turn_count: 1 },
+    { workspace_id: "workspace-b", turn_count: 1 },
+  ]);
+});
+
+test("workspace-scoped conversation updates cannot mutate a different workspace", () => {
+  const db = getDbInstance();
+  const row = createAgenticConversation({
+    apiKeyId: "key-scope",
+    fingerprintHash: "fp-scope-update",
+    workspaceId: "workspace-a",
+  });
+  updateAgenticConversation(row.id, { turnCount: 9 }, "workspace-b");
+  const afterDeniedUpdate = db.prepare("SELECT turn_count FROM agentic_conversations WHERE id = ?").get(row.id) as { turn_count: number };
+  assert.equal(afterDeniedUpdate.turn_count, 1);
+
+  updateAgenticConversation(row.id, { turnCount: 2 }, "workspace-a");
+  const afterAllowedUpdate = db.prepare("SELECT turn_count FROM agentic_conversations WHERE id = ?").get(row.id) as { turn_count: number };
+  assert.equal(afterAllowedUpdate.turn_count, 2);
+});
